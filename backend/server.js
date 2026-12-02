@@ -1,0 +1,97 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
+import dotenv from 'dotenv';
+import dns from 'dns';
+import mongoose from 'mongoose';
+import connectDB from './config/db.js';
+
+// Configure public DNS resolvers
+dns.setServers(['8.8.8.8', '1.1.1.1']);
+
+// Route imports
+import authRoutes from './routes/auth.js';
+import blogRoutes from './routes/blogs.js';
+import generateRoutes from './routes/generate.js';
+import commentRoutes from './routes/comments.js';
+
+// Load environment variables
+dotenv.config();
+
+// Connect to Database
+connectDB();
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+// Security & Body parsing Middlewares
+app.use(helmet({
+  contentSecurityPolicy: false,
+}));
+
+app.use(cors({
+  origin: [
+    'http://localhost:5173',
+    'https://empathwrite-frontend.vercel.app'
+  ],
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization']
+}));
+
+app.use(express.json());
+app.use(cookieParser());
+
+// Disable caching for dynamic API responses and fail fast if DB is disconnected
+app.use('/api', (req, res, next) => {
+  res.setHeader(
+    'Cache-Control',
+    'no-store, no-cache, must-revalidate, proxy-revalidate'
+  );
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+
+  if (mongoose.connection.readyState !== 1) {
+    return res.status(503).json({
+      error: 'Database unavailable. Check MongoDB Atlas IP Access List and MONGO_URI.'
+    });
+  }
+
+  next();
+});
+
+// Health Check
+app.get('/health', (req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    time: new Date()
+  });
+});
+
+// Mount routes
+app.use('/api/auth', authRoutes);
+app.use('/api/blogs', blogRoutes);
+app.use('/api/blogs', generateRoutes);
+app.use('/api/comments', commentRoutes);
+
+// Global error handler
+app.use((err, req, res, next) => {
+  console.error(`Unhandled Server Error: ${err.stack}`);
+
+  res.status(err.status || 500).json({
+    error: err.message || 'Internal Server Error'
+  });
+});
+
+// Export app for Vercel
+export default app;
+
+// Run local server only when executed directly
+if (process.env.NODE_ENV !== 'production') {
+  app.listen(PORT, () => {
+    console.log(
+      `Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`
+    );
+  });
+}
